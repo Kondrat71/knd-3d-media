@@ -182,14 +182,38 @@ def incremental(config):
     # By-day records already contain signed total and line items. Detail is queried
     # separately only by the weekly reconcile if the components cannot explain it.
 
+
+def weekly_reconcile(config):
+    windows=config.get("weekly_windows",{})
+    if set(windows)!={"current28","prior28","current7","prior7"}:
+        raise ValueError("Invalid weekly windows")
+    dates={}
+    for label,(start,end) in windows.items():
+        a,b=datetime.fromisoformat(start).date(),datetime.fromisoformat(end).date()
+        if (b-a).days!=(27 if label.endswith("28") else 6) or b>=today or (today-a).days>65:
+            raise ValueError("Unexpected weekly date range")
+        dates[label]=(a,b)
+    out.update(mode="weekly",windows=windows,balance={},funnel={})
+    out.pop("periods",None)
+    for label,(a,b) in dates.items():
+        out["balance"][label]=attempt("balance."+label,lambda:balance(a,b))
+    for label in ("current28","prior28"):
+        a,b=dates[label]
+        metrics=["hits_view_search","hits_view_pdp","hits_tocart_pdp","ordered_units","delivered_units","returns","revenue"]
+        out["funnel"][label]=attempt("funnel."+label,lambda:analytics(a,b,metrics))
+
 config_line=next((line[9:] for line in open("analytics/recipient.pem",encoding="ascii")
                   if line.startswith("KND_SYNC ")),None)
-out["catalog"]=attempt("catalog",catalog)
-out["prices"]=attempt("prices",lambda:pages("/v5/product/info/prices",{"filter":{"visibility":"ALL"},"limit":1000},"items"))
-out["stocks"]=attempt("stocks",stock)
-if config_line is not None:
-    incremental(json.loads(config_line))
+config=json.loads(config_line) if config_line is not None else None
+if config and "weekly_windows" in config:
+    weekly_reconcile(config)
 else:
+    out["catalog"]=attempt("catalog",catalog)
+    out["prices"]=attempt("prices",lambda:pages("/v5/product/info/prices",{"filter":{"visibility":"ALL"},"limit":1000},"items"))
+    out["stocks"]=attempt("stocks",stock)
+if config is not None and "weekly_windows" not in config:
+    incremental(config)
+elif config is None:
     out["balance"]={}
     out["funnel_checks"]={}
     for label,(first,last) in periods.items():
