@@ -1,0 +1,128 @@
+name: KND Seller next-day drop-off
+on:
+  push:
+    branches: [knd-pricing-20261208]
+    paths: ['.github/workflows/knd-fbs-nextday-20261208.yml']
+permissions: {}
+concurrency: knd-fbs-nextday-20261208
+jobs:
+  apply:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Apply and verify next-day drop-off
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          umask 077
+          cat > recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUVzL+lFy/XSx5pX0Gj0fLb+qYZpQwDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXS05EIGFuYWx5dGljcyByZWNpcGllbnQwHhcNMjYxMjA3
+          MjIxMzM3WhcNMjYxMjExMjIxMzM3WjAiMSAwHgYDVQQDDBdLTkQgYW5hbHl0aWNz
+          IHJlY2lwaWVudDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALOhL23F
+          FnYSK25DvPFmFFCEbnig8CtQVbG88YVmyELUJkMHF5c5uw81HQv7sxS4Wo73Ttt7
+          rqYJ2JtXWoAjbepGIFRCqm2QmBrvmpBCJwtLeWTcQ9nVYcXrsrCNXUeCT9oTjtyh
+          yrLbEy7kpJm6KexcHvy53LOYYQRkdqX2NQSObsR6kgV0IjmrgX1SeXk88JUNoBzV
+          oGIaPAT1MviGqV2DLoDtjn5x0nGkWzfesVT26K+SmqX5Lv2wXjuOZ+6LKIRhJQx1
+          kJz+vubpBIaPku8HD6vg6sYaFfexTf7iyTDjJJov2TeSpjGS0Cts9TAzDmrY9wnj
+          miUpN8YYOjmRRA9Wa3ljn0qkkAchGHzRIS+cUC17osdYgFg/3O9cuJXMUVHHbu/M
+          eYK5ZJ7fheUozGWVCpTxd+d4t3LWUftvzShTwq6MMGaAlQSplmK8/lUL2J9Pa/VF
+          N7EXlg+/jmi/bU5HfkXfjQA9jCWSj3gqWZxsrwdkqz0fQGZhLMzLLx4bcwIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUrqCX0xZMD46LN5dEEjZPpAFXcN4wHwYDVR0jBBgwFoAU
+          rqCX0xZMD46LN5dEEjZPpAFXcN4wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAbyyv94XxG0arSvebTC5GYb3L7gUXLdZmhMQnamjHc4iwhSXNWKBd
+          adVbjeOIqTM5Mu9j0uVk+FL4bSEjWSOkyxyu384mNPMlJG20gC/yOVlhN7/RVhSz
+          BOWSbvxgmSrryuUjirghyJrR1Lq2LE/vQ5kKMB2yDOkNn+fffX6cnisXXwQYmB13
+          ljLLx5MNxiOyP+feac6V7asnauKRokjuJWxrCnswWcLL5KUjfPhflwp5y5PTn9uc
+          NdkEbJUGBhDiGogxZ11vKbtrQfr73xyCysK9m4jxcAE3J5WQlrqCx8Y/1Ugj5wai
+          kvjfYNYH1oIbHTP5LJ0Ehg/MUGnXVWycP3Rzmm5Weqltyc/TWoh1pt8Cdym7nOUI
+          Lzx1XhPk+8dM0rhwGsV21p0Fy7jHQKb+/CQEMQgjiZmoHVana7kzEdlJMpBmYQwQ
+          7U0Frh/LXov5GD3LcKzi7FWzw+CozqIxA24ceFwiwyWBy/C7z6HIH24OOqZL+7Iy
+          7kZbtyD7BUpt
+          -----END CERTIFICATE-----
+          CERT
+          python3 - <<'PY' | gzip -c | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out result.cms recipient.pem
+          import json
+          import os
+          import time
+          from decimal import Decimal
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          def api(path, body):
+              q = Request('https://api-seller.ozon.ru' + path, data=json.dumps(body).encode(), headers={
+                  'Client-Id': os.environ['CID'], 'Api-Key': os.environ['KEY'], 'Content-Type': 'application/json'
+              })
+              try:
+                  with urlopen(q, timeout=18) as response:
+                      return {'status': response.status, 'data': json.load(response)}
+              except HTTPError as error:
+                  return {'status': error.code, 'data': json.loads(error.read())}
+              except (URLError, TimeoutError, ValueError):
+                  return {'status': None, 'data': {}}
+
+          def read_warehouse():
+              result = api('/v2/warehouse/list', {'cursor': '', 'limit': 25})
+              rows = [w for w in result['data'].get('warehouses', []) if w.get('name') == 'Дом2'
+                      and w.get('warehouse_type') == 'fbs' and w.get('status') == 'created']
+              return rows[0] if len(rows) == 1 else None
+
+          def status_for(operation):
+              return api('/v1/warehouse/operation/status', {'operation_id': operation})
+
+          report = {'outcome': 'precondition'}
+          w = read_warehouse()
+          for delay in (4, 8):
+              if not w or not (w.get('first_mile') or {}).get('first_mile_is_changing'):
+                  break
+              time.sleep(delay)
+              w = read_warehouse()
+          report['before'] = w
+          if w:
+              f = w.get('first_mile') or {}
+              wid = w['warehouse_id']
+              point_id, slot_id = f.get('dropoff_point_id'), f.get('timeslot_id')
+              old_cut = w.get('cut_in_time')
+              due = 13 * 60 + 59
+              d, t = divmod(old_cut or 0, 1440)
+              target = 1440 + 22 * 60
+              if (old_cut in (4020, 2401, target) and w.get('sla_cut_in') == d * 1440 + due - t
+                  and f.get('type') == 'DROP_OFF' and f.get('timeslot_from') == '13:59'
+                  and f.get('timeslot_to') == '14:00' and point_id and slot_id
+                  and not f.get('first_mile_is_changing')):
+                  info = api('/v1/warehouse/fbs/return-mile/info', {'warehouse_ids': [str(wid)]})
+                  returns = info['data'].get('return_mile_settings', [])
+                  return_id = (returns[0].get('return_point') or {}).get('id') if len(returns) == 1 else None
+                  if return_id and old_cut != target:
+                      request = {'warehouse_id': wid, 'first_mile_type': 'DROP_OFF', 'drop_off_point_id': point_id,
+                                 'timeslot_id': slot_id, 'return_point_id': return_id, 'cut_in_time': target}
+                      reply = api('/v1/warehouse/fbs/first-mile/update', request)
+                      report['reply'] = reply
+                      operation = reply['data'].get('operation_id')
+                      report['outcome'] = 'operation not yet verified' if operation else 'api did not queue update'
+                      if operation:
+                          for delay in (4, 9, 18):
+                              time.sleep(delay)
+                              result = status_for(operation)
+                              check = read_warehouse()
+                              report['status'] = result
+                              report['after'] = check
+                              if check and not (check.get('first_mile') or {}).get('first_mile_is_changing'):
+                                  break
+                  elif return_id:
+                      report['after'] = w
+                  check = report.get('after') or {}
+                  new = check.get('first_mile') or {}
+                  if (check.get('cut_in_time') == target and check.get('sla_cut_in') == 959
+                      and new.get('dropoff_point_id') == point_id and new.get('timeslot_id') == slot_id
+                      and new.get('timeslot_to') == '14:00' and check.get('working_days') == w.get('working_days')
+                      and not new.get('first_mile_is_changing')):
+                      report['outcome'] = 'overnight verified'
+              elif f.get('first_mile_is_changing'):
+                  report['outcome'] = 'wait for existing operation'
+          print(json.dumps(report, ensure_ascii=False))
+          PY
+          base64 -w 1200 result.cms | sed 's/^/KND_ENC:/'
