@@ -1,0 +1,79 @@
+name: KND categories for two draft products
+on:
+  push:
+    branches: [knd-planter-light-20261208]
+    paths: ['.github/workflows/knd-draft-category-20261208.yml']
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read product category schemas
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          umask 077
+          cat > recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUVzL+lFy/XSx5pX0Gj0fLb+qYZpQwDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXS05EIGFuYWx5dGljcyByZWNpcGllbnQwHhcNMjYxMjA3
+          MjIxMzM3WhcNMjYxMjExMjIxMzM3WjAiMSAwHgYDVQQDDBdLTkQgYW5hbHl0aWNz
+          IHJlY2lwaWVudDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALOhL23F
+          FnYSK25DvPFmFFCEbnig8CtQVbG88YVmyELUJkMHF5c5uw81HQv7sxS4Wo73Ttt7
+          rqYJ2JtXWoAjbepGIFRCqm2QmBrvmpBCJwtLeWTcQ9nVYcXrsrCNXUeCT9oTjtyh
+          yrLbEy7kpJm6KexcHvy53LOYYQRkdqX2NQSObsR6kgV0IjmrgX1SeXk88JUNoBzV
+          oGIaPAT1MviGqV2DLoDtjn5x0nGkWzfesVT26K+SmqX5Lv2wXjuOZ+6LKIRhJQx1
+          kJz+vubpBIaPku8HD6vg6sYaFfexTf7iyTDjJJov2TeSpjGS0Cts9TAzDmrY9wnj
+          miUpN8YYOjmRRA9Wa3ljn0qkkAchGHzRIS+cUC17osdYgFg/3O9cuJXMUVHHbu/M
+          eYK5ZJ7fheUozGWVCpTxd+d4t3LWUftvzShTwq6MMGaAlQSplmK8/lUL2J9Pa/VF
+          N7EXlg+/jmi/bU5HfkXfjQA9jCWSj3gqWZxsrwdkqz0fQGZhLMzLLx4bcwIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUrqCX0xZMD46LN5dEEjZPpAFXcN4wHwYDVR0jBBgwFoAU
+          rqCX0xZMD46LN5dEEjZPpAFXcN4wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAbyyv94XxG0arSvebTC5GYb3L7gUXLdZmhMQnamjHc4iwhSXNWKBd
+          adVbjeOIqTM5Mu9j0uVk+FL4bSEjWSOkyxyu384mNPMlJG20gC/yOVlhN7/RVhSz
+          BOWSbvxgmSrryuUjirghyJrR1Lq2LE/vQ5kKMB2yDOkNn+fffX6cnisXXwQYmB13
+          ljLLx5MNxiOyP+feac6V7asnauKRokjuJWxrCnswWcLL5KUjfPhflwp5y5PTn9uc
+          NdkEbJUGBhDiGogxZ11vKbtrQfr73xyCysK9m4jxcAE3J5WQlrqCx8Y/1Ugj5wai
+          kvjfYNYH1oIbHTP5LJ0Ehg/MUGnXVWycP3Rzmm5Weqltyc/TWoh1pt8Cdym7nOUI
+          Lzx1XhPk+8dM0rhwGsV21p0Fy7jHQKb+/CQEMQgjiZmoHVana7kzEdlJMpBmYQwQ
+          7U0Frh/LXov5GD3LcKzi7FWzw+CozqIxA24ceFwiwyWBy/C7z6HIH24OOqZL+7Iy
+          7kZbtyD7BUpt
+          -----END CERTIFICATE-----
+          CERT
+          python3 - <<'PY' | gzip -c | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out result.cms recipient.pem
+          import json
+          import os
+          import re
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+          def api(path, body):
+              q = Request('https://api-seller.ozon.ru'+path, data=json.dumps(body).encode(),
+                          headers={'Client-Id': os.environ['CID'], 'Api-Key':os.environ['KEY'], 'Content-Type':'application/json'})
+              try:
+                  with urlopen(q, timeout=20) as r:
+                      return json.load(r)
+              except HTTPError as error:
+                  return {'status':error.code}
+          tree = api('/v1/description-category/tree', {'language':'RU'})
+          pattern = re.compile(r'кашпо|цветочн.{0,8}горш|горш.{0,8}для.{0,8}(?:цвет|растени)|абажур|плафон|корпус.{0,12}(?:светильни|ламп)', re.I)
+          def walk(nodes, parents=(), category=None, matched=False):
+              for row in nodes:
+                  name=row.get('description_category_name') or row.get('type_name') or ''
+                  if row.get('disabled'):
+                      continue
+                  here=row.get('description_category_id') or category
+                  marks=bool(pattern.search(name))
+                  if row.get('type_id') and (marks or matched):
+                      yield {'path':[*parents,name], 'description_category_id':here, 'type_id':row['type_id']}
+                  yield from walk(row.get('children', []), (*parents,name), here, matched or marks)
+          types=list(walk(tree.get('result', [])))[:42]
+          report=[]
+          for group in types:
+              args={k:group[k] for k in ('description_category_id','type_id')}
+              attrs=api('/v1/description-category/attribute', {**args,'language':'RU'})
+              report.append({**group,'attributes':attrs})
+          print(json.dumps({'tree_status':tree.get('status',200),'types':report},ensure_ascii=False))
+          PY
+          base64 -w 1200 result.cms | sed 's/^/KND_ENC:/'
