@@ -1,0 +1,116 @@
+name: KND Seller price adjustment
+on:
+  push:
+    branches: [knd-pricing-20261208]
+    paths: ['.github/workflows/knd-price-pass-20261208.yml']
+permissions: {}
+concurrency: knd-price-pass-20261208
+jobs:
+  apply:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Apply authorized prices and check FBS settings
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          umask 077
+          cat > recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUVzL+lFy/XSx5pX0Gj0fLb+qYZpQwDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXS05EIGFuYWx5dGljcyByZWNpcGllbnQwHhcNMjYxMjA3
+          MjIxMzM3WhcNMjYxMjExMjIxMzM3WjAiMSAwHgYDVQQDDBdLTkQgYW5hbHl0aWNz
+          IHJlY2lwaWVudDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBALOhL23F
+          FnYSK25DvPFmFFCEbnig8CtQVbG88YVmyELUJkMHF5c5uw81HQv7sxS4Wo73Ttt7
+          rqYJ2JtXWoAjbepGIFRCqm2QmBrvmpBCJwtLeWTcQ9nVYcXrsrCNXUeCT9oTjtyh
+          yrLbEy7kpJm6KexcHvy53LOYYQRkdqX2NQSObsR6kgV0IjmrgX1SeXk88JUNoBzV
+          oGIaPAT1MviGqV2DLoDtjn5x0nGkWzfesVT26K+SmqX5Lv2wXjuOZ+6LKIRhJQx1
+          kJz+vubpBIaPku8HD6vg6sYaFfexTf7iyTDjJJov2TeSpjGS0Cts9TAzDmrY9wnj
+          miUpN8YYOjmRRA9Wa3ljn0qkkAchGHzRIS+cUC17osdYgFg/3O9cuJXMUVHHbu/M
+          eYK5ZJ7fheUozGWVCpTxd+d4t3LWUftvzShTwq6MMGaAlQSplmK8/lUL2J9Pa/VF
+          N7EXlg+/jmi/bU5HfkXfjQA9jCWSj3gqWZxsrwdkqz0fQGZhLMzLLx4bcwIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUrqCX0xZMD46LN5dEEjZPpAFXcN4wHwYDVR0jBBgwFoAU
+          rqCX0xZMD46LN5dEEjZPpAFXcN4wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAbyyv94XxG0arSvebTC5GYb3L7gUXLdZmhMQnamjHc4iwhSXNWKBd
+          adVbjeOIqTM5Mu9j0uVk+FL4bSEjWSOkyxyu384mNPMlJG20gC/yOVlhN7/RVhSz
+          BOWSbvxgmSrryuUjirghyJrR1Lq2LE/vQ5kKMB2yDOkNn+fffX6cnisXXwQYmB13
+          ljLLx5MNxiOyP+feac6V7asnauKRokjuJWxrCnswWcLL5KUjfPhflwp5y5PTn9uc
+          NdkEbJUGBhDiGogxZ11vKbtrQfr73xyCysK9m4jxcAE3J5WQlrqCx8Y/1Ugj5wai
+          kvjfYNYH1oIbHTP5LJ0Ehg/MUGnXVWycP3Rzmm5Weqltyc/TWoh1pt8Cdym7nOUI
+          Lzx1XhPk+8dM0rhwGsV21p0Fy7jHQKb+/CQEMQgjiZmoHVana7kzEdlJMpBmYQwQ
+          7U0Frh/LXov5GD3LcKzi7FWzw+CozqIxA24ceFwiwyWBy/C7z6HIH24OOqZL+7Iy
+          7kZbtyD7BUpt
+          -----END CERTIFICATE-----
+          CERT
+          python3 - <<'PY' | gzip -c | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out result.cms recipient.pem
+          import json
+          import os
+          import time
+          from decimal import Decimal
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          def api(path, body):
+              q = Request('https://api-seller.ozon.ru' + path, data=json.dumps(body).encode(), headers={
+                  'Client-Id': os.environ['CID'], 'Api-Key': os.environ['KEY'], 'Content-Type': 'application/json'
+              })
+              try:
+                  with urlopen(q, timeout=18) as response:
+                      return {'status': response.status, 'data': json.load(response)}
+              except HTTPError as error:
+                  return {'status': error.code, 'data': json.loads(error.read())}
+              except (URLError, TimeoutError, ValueError):
+                  return {'status': None, 'data': {}}
+
+          target = {'KND-CLIP-6-OLIVE': 259, 'KND-DOM-DACHA-2': 269, 'KND-DOM-DACHA-BO-2': 269}
+          q = {'filter': {'offer_id': list(target)+['0002'], 'visibility': 'ALL'}, 'limit': 4}
+          baseline = api('/v5/product/info/prices', q)
+          before = {r['offer_id']: r for r in baseline['data'].get('items', [])}
+          changes, skips = [], {}
+          for sku, desired in target.items():
+              row = before.get(sku, {})
+              p = row.get('price', {})
+              actual = Decimal(str(p.get('price') or 0))
+              rate = Decimal(str(row.get('commissions', {}).get('sales_percent_fbs') or 0))
+              if actual == desired:
+                  skips[sku] = 'already applied'
+                  continue
+              if actual != 299 or p.get('currency_code') != 'RUB' or rate != 23:
+                  skips[sku] = 'changed source price, currency, or rate'
+                  continue
+              price = {'offer_id': sku, 'price': str(desired), 'currency_code': 'RUB'}
+              minimum = Decimal(str(p.get('min_price') or 0))
+              if minimum > desired:
+                  if sku != 'KND-CLIP-6-OLIVE' or minimum != 299:
+                      skips[sku] = 'unanticipated minimum price'
+                      continue
+                  price['min_price'] = str(desired)
+              changes.append(price)
+          outcome = api('/v1/product/import/prices', {'prices': changes}) if changes else None
+          if changes:
+              for i in range(3):
+                  time.sleep(2 if i == 0 else 6)
+                  after = api('/v5/product/info/prices', q)
+                  amounts = {p['offer_id']: Decimal(str(p['price']['price'])) for p in after['data'].get('items', [])}
+                  if all(amounts.get(c['offer_id']) == Decimal(c['price']) for c in changes):
+                      break
+          else:
+              after = baseline
+
+          warehouses = api('/v2/warehouse/list', {'cursor': '', 'limit': 50})
+          warehouse_rows = warehouses['data'].get('warehouses', warehouses['data'].get('result', []))
+          if isinstance(warehouse_rows, dict):
+              warehouse_rows = warehouse_rows.get('warehouses', [])
+          methods = {}
+          for row in warehouse_rows:
+              warehouse_id = row.get('warehouse_id') or row.get('id')
+              if warehouse_id:
+                  methods[str(warehouse_id)] = api('/v2/delivery-method/list', {
+                      'filter': {'warehouse_id': warehouse_id}, 'cursor': '', 'limit': 25
+                  })
+          print(json.dumps({'before': baseline, 'after': after, 'skips': skips, 'update': outcome,
+                            'warehouses': warehouses, 'methods': methods}, ensure_ascii=False))
+          PY
+          base64 -w 1200 result.cms | sed 's/^/KND_ENC:/'
