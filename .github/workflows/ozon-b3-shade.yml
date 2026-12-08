@@ -1,0 +1,145 @@
+name: Ozon B3 lampshade card
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ozon-b3-shade.yml']
+permissions: {}
+concurrency:
+  group: ozon-knd-shade-b3-001
+  cancel-in-progress: false
+jobs:
+  import-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Submit the correctly marked B3 offer and verify the result
+        shell: python
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import json
+          import os
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          def api(path, body):
+              request = urllib.request.Request(
+                  'https://api-seller.ozon.ru' + path,
+                  json.dumps(body, ensure_ascii=False).encode('utf-8'),
+                  {
+                      'Client-Id': os.environ['OZON_CLIENT_ID'].strip(),
+                      'Api-Key': os.environ['OZON_API_KEY'].strip(),
+                      'Content-Type': 'application/json',
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=18) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f'Ozon HTTP {error.code} for {path}') from None
+
+          def error_labels(errors):
+              return [
+                  {key: label for key in ('field', 'code', 'level')
+                   if re.fullmatch(r'[\w.\-\[\]]{1,90}', label := str(error.get(key, '')))}
+                  for error in errors
+              ]
+
+          offer = 'KND-SHADE-B3-001'
+          taxonomy = {'description_category_id': 200001698, 'type_id': 970873235}
+          if api('/v3/product/info/list', {'offer_id': [offer]}).get('items', []):
+              print('B3_RESULT', json.dumps({'status': 'already_exists'}), flush=True)
+              raise SystemExit(0)
+
+          def literal(attribute_id, value):
+              return {'id': attribute_id, 'values': [{'value': str(value)}]}
+
+          def dictionary(attribute_id, label):
+              options = api('/v1/description-category/attribute/values/search', {
+                  **taxonomy, 'attribute_id': attribute_id, 'value': label, 'limit': 30,
+              }).get('result', [])
+              for candidate in options:
+                  description = candidate['value'].casefold().replace('ё', 'е')
+                  if description == label.casefold().replace('ё', 'е') or (
+                      attribute_id == 22232 and description.replace(' ', '').startswith(label)
+                  ):
+                      return {'id': attribute_id, 'values': [{'dictionary_value_id': candidate['id']}]}
+              raise SystemExit(f'Ozon dictionary value missing for attribute {attribute_id}')
+
+          media_path = (
+              'https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'
+              + os.environ['GITHUB_SHA'] + '/photos/b3-shade/'
+          )
+          images = [media_path + f for f in ('01-cover.jpg', '02-size.jpg', '03-texture.jpg')]
+          for url in images:
+              with urllib.request.urlopen(url, timeout=15) as image:
+                  if image.read(3) != b'\xff\xd8\xff':
+                      raise SystemExit('Gallery image is not a JPEG')
+
+          description = (
+              'Белый рельефный плафон B3 для настольного светильника под Bambu LED Lamp Kit 001. '
+              'В комплекте две детали из PLA: плафон и печатное основание. '
+              'Высота 17,9 см, максимальный диаметр 8,7 см. '
+              'LED-модуль, кабель и блок питания приобретаются отдельно. '
+              'На фото показан пример со светом. На поверхности видна фактура 3D-печати.'
+          )
+          attributes = [
+              dictionary(85, 'Нет бренда'),
+              {'id': 8229, 'values': [{'dictionary_value_id': 970873235}]},
+              dictionary(22232, '9405920008'),
+              literal(23536, 'true'),
+              dictionary(6320, 'Пластик'),
+              dictionary(4389, 'Россия'),
+              dictionary(10096, 'белый'),
+              literal(4384, 'Плафон — 1 шт., печатное основание — 1 шт. Без LED-модуля, кабеля и блока питания.'),
+              literal(8962, 1),
+              literal(7703, '87.3'),
+              literal(6605, '87.3'),
+              literal(9802, '87.3'),
+              literal(9800, '178.6'),
+              literal(4191, description),
+              literal(23171, '#плафон #корпуссветильника #рельефныйплафон #3дпечать'),
+          ]
+          item = {
+              **taxonomy,
+              'offer_id': offer,
+              'name': 'Плафон B3 с печатным основанием для LED Lamp Kit 001, белый, без электроники',
+              'attributes': attributes,
+              'images': images,
+              'primary_image': images[0],
+              'price': '1790',
+              'vat': '0',
+              'currency_code': 'RUB',
+              'dimension_unit': 'mm',
+              'depth': 210,
+              'width': 120,
+              'height': 120,
+              'weight_unit': 'g',
+              'weight': 290,
+          }
+          task_id = api('/v3/product/import', {'items': [item]})['result']['task_id']
+          print('B3_TASK', task_id, flush=True)
+          for _ in range(12):
+              rows = api('/v1/product/import/info', {'task_id': task_id})['result']['items']
+              row = next((entry for entry in rows if entry.get('offer_id') == offer), None)
+              if row and row.get('status') not in ('pending', 'processing', None):
+                  print('B3_RESULT', json.dumps({
+                      'status': row['status'],
+                      'product_id': row.get('product_id'),
+                      'errors': error_labels(row.get('errors', [])),
+                  }), flush=True)
+                  break
+              time.sleep(5)
+          else:
+              print('B3_RESULT', json.dumps({'status': 'pending'}), flush=True)
+          items = api('/v3/product/info/list', {'offer_id': [offer]}).get('items', [])
+          if items:
+              product = items[0]
+              print('B3_PRESENT', json.dumps({
+                  'sku': product.get('sku'),
+                  'id': product.get('id'),
+                  'images': len(product.get('images') or []),
+              }), flush=True)
