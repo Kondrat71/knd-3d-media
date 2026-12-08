@@ -1,0 +1,72 @@
+name: KND validate catalogue preflight
+on:
+  push:
+    branches: [knd-planter-light-20261208]
+    paths: ['.github/workflows/knd-draft-preflight-20261208.yml']
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check offer availability and dictionaries
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          umask 077
+          cat > recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUSvnduaBPxjtIAi5DD9MzAOxlXgUwDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXS05EIGFuYWx5dGljcyByZWNpcGllbnQwHhcNMjYxMjA4
+          MDU1NjEzWhcNMjYxMjEyMDU1NjEzWjAiMSAwHgYDVQQDDBdLTkQgYW5hbHl0aWNz
+          IHJlY2lwaWVudDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAPjMEvR4
+          7yH7gqBgg9+rkZHu2h4RM3P/D0/jnSyCvJgEgUAnd3BcPdTqEqc8+HVJwArpwu9g
+          15oDwiO3MxGccP0QPZpA/NNv4cxZk6qgXReAGG2NQPwG5kjAbkYt+iYMtmBgsADT
+          oKOSbrodG42r1BvYFw3UXDFTibATw913LsQ4WWXXH4QrMVylNK8UOXjtbffC/BPG
+          ZS8Y1bbuD5LjS1zwA2LDR1xef9GV87hVIyeeFo/GRpMX+qnhy3at+kBCPKCLhAjL
+          tm7D0naWujTnp+Xqb56JrXA0E/nKwV/xGJgJnQ3FTA4v8YPvpFE49ulDjGArV5Th
+          QDvVr/Hhle+7OhcY6aLpyVrqzlM19KxDof8T8BMtfN6QqTmVIH1199R1zFNiC1/F
+          bzlvDS82U1MYITEzfBva9yPNkHil+3sfNU3GeNK1awHl0Ry+yNWMQKqNtShoIsR3
+          hNZ1flaU052A5gpj4JHsv5r45dFa7r7UjYOQeip0Q6nz5W5dXD7a8aoUXQIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUMvpa/L5d1Ynj42apH8HKlO72uRYwHwYDVR0jBBgwFoAU
+          Mvpa/L5d1Ynj42apH8HKlO72uRYwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAN1psjNlQCmHiW5NdLQCK9NGlWdXy9K1HhEIm5uQAVfMVGo3K0RZj
+          +zrtioPbOI5kMF9emYEjzLHnfmuIQGWJKX0gV2CKBzEQsLrNK6QBWX1Se2rug0cu
+          cmRIzSXyDTcqCKlU15I9KkW6Ky+rzSWdLHrFGkNPe5/i3LEY89ClQgBS5/WhI01c
+          HjsYNhPTW3bnQfPDVkv3tZ2N77HahK5IS0afhlUHAzaAs8/l5jOCI1a2fqEw5gua
+          PLWfESC5AZmi57XW2MEM8OxCAq6H4Nm7SXK3+JZ2vuRzLBOsTMQQuQrq7FbCbqDx
+          klDLdESBx7MokcSdHipc27BDUFeJDUWASRm7UQduT6qWHwNzwTrpKJc1AgjiAN/G
+          OfA7lGX2Jkx5ZS0WpGrsRiol/gqDnrKEgZcgkmKgC+qKD3n1/CEekREzVAYPu8Bg
+          8CdAl68Xr7Bj0BFCjmrdqsLXI+JejL5GZf4mJn6/j/Y4kU+vUIqqeVaBUbX9R9Nx
+          Y0jCqTjzk+k2
+          -----END CERTIFICATE-----
+          CERT
+          python3 - <<'PY' | gzip -c | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out result.cms recipient.pem
+          import json
+          import os
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+          def api(path, body):
+              q = Request('https://api-seller.ozon.ru'+path, data=json.dumps(body).encode(),
+                          headers={'Client-Id': os.environ['CID'], 'Api-Key':os.environ['KEY'], 'Content-Type':'application/json'})
+              try:
+                  with urlopen(q, timeout=15) as r:
+                      return json.load(r)
+              except HTTPError as error:
+                  return {'status':error.code}
+          offers=['KND-POT-NORDIC-01','KND-SHADE-B3-001']
+          catalog=api('/v3/product/info/list', {'offer_id':offers})
+          combinations=[
+              (17028715,96251,[(85,'KND 3D'),(85,'Нет бренда'),(4389,'Россия'),(10096,'Белый'),(6383,'Пластик'),(22232,'3924900009')]),
+              (200001698,970873235,[(85,'KND 3D'),(85,'Нет бренда'),(4389,'Россия'),(10096,'Белый'),(6320,'Пластик'),(22232,'9405920008')]),
+          ]
+          dictionary={}
+          for category, item_type, searches in combinations:
+              for attribute, value in searches:
+                  p={'description_category_id':category,'type_id':item_type,'attribute_id':attribute,
+                     'language':'RU','value':value,'limit':10}
+                  dictionary[f'{item_type}:{attribute}:{value}']=api('/v1/description-category/attribute/values/search',p)
+          print(json.dumps({'catalog':catalog,'dictionary':dictionary},ensure_ascii=False))
+          PY
+          base64 -w 1200 result.cms | sed 's/^/KND_ENC:/'
