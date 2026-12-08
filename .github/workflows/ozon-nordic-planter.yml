@@ -1,0 +1,136 @@
+name: Ozon Nordic planter import
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ozon-nordic-planter.yml']
+permissions: {}
+concurrency:
+  group: ozon-knd-pot-nordic-01
+  cancel-in-progress: false
+jobs:
+  import-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Create one catalogue item and check the import
+        shell: python
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import json
+          import os
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          def api(path, payload):
+              request = urllib.request.Request(
+                  'https://api-seller.ozon.ru' + path,
+                  json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+                  {
+                      'Client-Id': os.environ['OZON_CLIENT_ID'].strip(),
+                      'Api-Key': os.environ['OZON_API_KEY'].strip(),
+                      'Content-Type': 'application/json',
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=18) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f'Ozon HTTP {error.code} for {path}') from None
+
+          def safe_labels(errors):
+              return [
+                  {key: label for key in ('field', 'code', 'level')
+                   if re.fullmatch(r'[\w.\-\[\]]{1,90}', label := str(error.get(key, '')))}
+                  for error in errors
+              ]
+
+          offer = 'KND-POT-NORDIC-01'
+          taxonomy = {'description_category_id': 17028715, 'type_id': 96251}
+          existing = api('/v3/product/info/list', {'offer_id': [offer]}).get('items', [])
+          if existing:
+              print('NORDIC_RESULT', json.dumps({'status': 'already_exists', 'offer': offer}))
+              raise SystemExit(0)
+
+          def literal(attribute_id, value):
+              return {'id': attribute_id, 'values': [{'value': str(value)}]}
+
+          def dictionary(attribute_id, label, required=True):
+              values = api('/v1/description-category/attribute/values/search', {
+                  **taxonomy, 'attribute_id': attribute_id, 'value': label, 'limit': 30,
+              }).get('result', [])
+              target = label.casefold().replace('ё', 'е')
+              for candidate in values:
+                  description = candidate['value'].casefold().replace('ё', 'е')
+                  if description == target or (
+                      attribute_id == 22232 and description.replace(' ', '').startswith(label)
+                  ):
+                      return {'id': attribute_id, 'values': [{'dictionary_value_id': candidate['id']}]}
+              if required:
+                  raise SystemExit(f'Ozon dictionary value missing for attribute {attribute_id}')
+              return None
+
+          description = (
+              'Рельефное кашпо Nordic со съёмной подставкой для небольших комнатных растений. '
+              'Напечатано из PLA. Ширина кашпо без подставки около 11 см, высота 7,7 см. '
+              'Верхнее отверстие около 8,3 см. Подберите внутренний горшок с запасом по ширине: '
+              'кашпо сужается к основанию. Поливайте растение отдельно и ставьте его в кашпо после '
+              'того, как стечёт вода. Растение и внутренний горшок приобретаются отдельно. '
+              'На поверхности видна фактура 3D-печати.'
+          )
+          attributes = [
+              dictionary(85, 'Нет бренда'),
+              {'id': 8229, 'values': [{'dictionary_value_id': 96251}]},
+              dictionary(22232, '3924900009'),
+              literal(23536, 'false'),
+              dictionary(6383, 'Пластик'),
+              dictionary(4389, 'Россия'),
+              dictionary(10096, 'белый'),
+              dictionary(7326, 'Круглая', required=False),
+              literal(4384, 'Кашпо — 1 шт., съёмная подставка — 1 шт.'),
+              literal(8962, 1),
+              literal(21725, '11.8'),
+              literal(8415, '11.2'),
+              literal(4191, description),
+              literal(23171, '#кашпо #кашподляцветов #кашпосподставкой #комнатныерастения #3дпечать'),
+          ]
+          item = {
+              **taxonomy,
+              'offer_id': offer,
+              'name': 'Кашпо Nordic со съёмной подставкой, белое, 1 комплект',
+              'attributes': [attribute for attribute in attributes if attribute is not None],
+              'images': [],
+              'price': '1190',
+              'vat': '0',
+              'currency_code': 'RUB',
+              'dimension_unit': 'mm',
+              'depth': 270,
+              'width': 150,
+              'height': 110,
+              'weight_unit': 'g',
+              'weight': 260,
+          }
+          task_id = api('/v3/product/import', {'items': [item]})['result']['task_id']
+          print('NORDIC_TASK', task_id, flush=True)
+          for _ in range(12):
+              items = api('/v1/product/import/info', {'task_id': task_id})['result']['items']
+              row = next((candidate for candidate in items if candidate.get('offer_id') == offer), None)
+              if row and row.get('status') not in ('pending', 'processing', None):
+                  print('NORDIC_RESULT', json.dumps({
+                      'status': row['status'],
+                      'product_id': row.get('product_id'),
+                      'errors': safe_labels(row.get('errors', [])),
+                  }), flush=True)
+                  break
+              time.sleep(5)
+          else:
+              print('NORDIC_RESULT', json.dumps({'status': 'pending'}), flush=True)
+          visible = api('/v3/product/info/list', {'offer_id': [offer]}).get('items', [])
+          if visible:
+              print('NORDIC_PRESENT', json.dumps({
+                  'sku': visible[0].get('sku'),
+                  'id': visible[0].get('id'),
+              }), flush=True)
