@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Create only the new model without inventory
+      - name: Verify N1 and inspect kit options
         shell: python
         env:
           OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
@@ -45,32 +45,11 @@ jobs:
           offer='KND-N1-200'
           def info():
               return api('/v3/product/info/list',{'offer_id':[offer]})['items']
-          if info(): raise SystemExit('Offer already exists')
-          root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/681c9e30cb4f6b158bc7171a01a60081d692c2e4/photos/n1-model/'
-          images=[root+x+'.jpg' for x in ['01-cover','02-kit','03-texture','04-size']]
-          for url in images:
-              with urllib.request.urlopen(url,timeout=18) as res:
-                  if res.read(3)!=bytes.fromhex('ffd8ff'): raise SystemExit('Bad JPEG')
-          def val(i,v):
-              return {'id':i,'values':[{'value':str(v)}]}
-          def ref(i,*vs):
-              return {'id':i,'values':[{'dictionary_value_id':v} for v in vs]}
-          desc=('Сборная модель Н-1 в масштабе 1:200 воспроизводит облик советской ракеты-носителя лунной программы. Высота модели после сборки — 52 см, вес — 167 г. При выборе места в витрине оставьте немного свободного пространства над тонкой верхушкой.\n\n'
-                'В наборе семь деталей: три белые и четыре тёмно-серые. На корпусе видны два ажурных решётчатых перехода и рельефные панели. Детали напечатаны на 3D-принтере из PETG. На поверхности заметны тонкие линии слоёв.\n\n'
-                'Модель поставляется в разобранном виде. Для сборки потребуется цианоакрилатный клей, он приобретается отдельно. Готовая модель предназначена для размещения на полке или в коллекционной витрине.')
-          attrs=[ref(85,126745801),ref(8229,92937),ref(22232,971400706),val(23536,'false'),ref(10096,61571,61600),ref(4389,90295),ref(23403,972870728),ref(7023,86320),ref(4975,62515),val(7071,52),val(7188,7),val(4497,255),val(11650,1),val(9048,'Н-1 1:200'),val(10583,'7 деталей для сборки одной модели Н-1. Клей в комплект не входит.'),val(4191,desc),val(23171,'#модель_ракеты #космонавтика #сборная_модель #советский_космос #лунная_программа #стендовый_моделизм')]
-          item=dict(offer_id=offer,description_category_id=17028665,type_id=92937,name='Сборная модель ракеты-носителя Н-1, масштаб 1:200, 52 см, 7 деталей',attributes=attrs,images=images,primary_image=images[0],price='2999',vat='0',currency_code='RUB',dimension_unit='mm',depth=210,width=210,height=95,weight_unit='g',weight=255)
-          tid=api('/v3/product/import',{'items':[item]})['result']['task_id']
-          data=[]
-          for _ in range(10):
-              time.sleep(4)
-              rows=api('/v1/product/import/info',{'task_id':tid})['result']['items']
-              if rows and rows[0]['status'] not in ['pending','processing']: break
-          data.append(rows)
-          if rows and rows[0]['status']=='imported':
-              time.sleep(7)
-              for x in info():
-                  data.append({k:x.get(k) for k in ['id','sku','statuses','errors','price','is_created','is_archived','primary_image']})
+          cat={'description_category_id':17028665,'type_id':92937}
+          x=info()[0]
+          data=[x['sku'],x['statuses'],len(x['images']),[e['code'] for e in x['errors']]]
+          q=api('/v1/description-category/attribute/values',{**cat,'attribute_id':10583,'limit':200,'last_value_id':0})
+          data.append([(a['id'],a['value']) for a in q['result']][:60])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
