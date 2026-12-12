@@ -39,7 +39,7 @@ jobs:
                   with urllib.request.urlopen(request, timeout=18) as response:
                       return json.load(response)
               except urllib.error.HTTPError as error:
-                  raise SystemExit(f'Ozon HTTP {error.code} for {path}') from None
+                  return {'products':[], 'result':[{'errors':[error.code]}]} if path=='/v2/products/stocks' else {'products':[{'failure':error.code}]}
 
           import subprocess, gzip
           offer='KND-N1-200'
@@ -51,20 +51,21 @@ jobs:
           assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and x['price']=='2999.00'
           def rows(ids):
               return api('/v2/product/info/stocks-by-warehouse/fbs',{'offer_id':ids,'limit':100,'cursor':''})['products']
-          rr=rows([offer,'0002'])
+          rr=rows(['0002'])
           data=[x['sku'],x['statuses'],[e['code'] for e in x['errors']],list(rr[0]) if rr else []]
           ids={int(y['warehouse_id']) for y in rr if y.get('warehouse_name','').strip()=='Дом2'}
-          if len(ids)==1:
+          if len(ids)==1 and x.get('sku'):
+              rr=rows([offer])
               wid=ids.pop()
               def count(rs):
-                  return [{k:z.get(k) for k in ('present','free_stock','reserved','available','stock')} for z in rs if z['offer_id']==offer and int(z['warehouse_id'])==wid]
+                  return [{k:z.get(k) for k in ('present','free_stock','reserved','available','stock')} for z in rs if z.get('offer_id')==offer and int(z['warehouse_id'])==wid]
               data.append(count(rr))
-              if not any(v for z in count(rr) for v in z.values()):
+              if rr and 'failure' not in rr[0] and count(rr) and not any(v for z in count(rr) for v in z.values()):
                   res=api('/v2/products/stocks',{'stocks':[{'offer_id':offer,'warehouse_id':wid,'stock':30}]})['result'][0]
                   data.append([res.get('updated'),res.get('errors')])
                   time.sleep(6)
                   data.append(count(rows([offer])))
-          else: data.append('no unique warehouse')
+          else: data.append(len(ids))
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
