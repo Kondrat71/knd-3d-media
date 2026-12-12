@@ -62,12 +62,10 @@ jobs:
               assert src.startswith('https://')
               return dict(imgLink=url(k),img=dict(src=src,srcMobile=src,alt=names[k],position='width_full',positionMobile='width_full'),title=label(names[k],'size4'),text=label('Масштаб '+('1:200' if k=='KND-N1-200' else '1:144'),'size2'))
           data=[]
-          p=api('/v5/product/info/prices',{'filter':{'offer_id':[offer],'visibility':'ALL'},'limit':1})['items'][0]
-          data.append([p['price'],p.get('marketing_actions')])
           for k,a in read().items():
-              rich=json.loads(a.get(11254,'{}'))
-              links=[b.get('imgLink') for z in rich.get('content',[]) for b in z.get('blocks',[]) if b.get('imgLink')]
-              data.append([k,all(url(t) in links for t in names if t!=k),products[k]['statuses']['status_name'],[e['code'] for e in products[k]['errors']]])
+              s=a.get(11254,'')
+              data.append([k,len(s),[b.get('imgLink') for z in json.loads(s or '{}').get('content',[]) for b in z.get('blocks',[])],products[k]['statuses']['moderate_status'],products[k]['price'] if k==offer else ''])
+          data.append([[q['sku'],q['rating']] for q in api('/v1/product/rating-by-sku',{'skus':[v['sku'] for v in products.values()]})['products']])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
