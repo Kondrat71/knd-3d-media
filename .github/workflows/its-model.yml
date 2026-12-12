@@ -26,7 +26,9 @@ jobs:
           group='Космическая коллекция KND 3D'
           data=[]
           a=api('/v4/product/info/attributes',{'filter':{'visibility':'ALL'},'limit':100})['result']
-          assert len(a)<100 and not any('its' in i['name'].lower().split() or 'межпланетн' in i['name'].lower() or 'its' in i['offer_id'].lower() for i in a)
+          assert any(i['offer_id']==offers[0] and i['id']==7341475195 for i in a)
+          x=api('/v3/product/info/list',{'offer_id':offers})['items'][0]
+          assert x['id']==7341475195 and not x['stocks']['has_stock']
           assert any(i['offer_id']=='0002' and any(v['id']==9048 and v['values'][0]['value']==group for v in i['attributes']) for i in a)
           def val(i,v):
               return {'id':i,'values':[{'value':str(v)}]}
@@ -34,7 +36,7 @@ jobs:
               return {'id':i,'values':[{'dictionary_value_id':v} for v in vs]}
           items=[]
           for j,offer in enumerate(offers):
-              root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+os.environ['GITHUB_SHA']+'/photos/its/'
+              root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+'960d0772ffd70723d543fb923ece030eadcebb3b'+'/photos/its/'
               images=[root+'0'+str(k)+'.jpg' for k in range(1,7)]
               for url in images+[root+'tour.mp4']:
                   for attempt in range(3):
@@ -44,8 +46,8 @@ jobs:
                       except urllib.error.URLError:
                           if attempt==2:raise
                           time.sleep(4)
-              title='Сборная модель KND 3D межпланетной транспортной системы SpaceX ITS, масштаб 1:400, 31 см, 11 деталей, с подставкой'
-              desc='Межпланетная транспортная система ITS (Interplanetary Transport System) — проект SpaceX по созданию многоразового космического транспорта для полётов на Марс.\n\nСборная модель KND 3D в масштабе 1:400 воспроизводит облик ракеты и космического корабля. Высота в сборе — 31 см, вес — 80 г. Детали напечатаны на 3D-принтере из пластика PETG.\n\nВ наборе 11 деталей, включая чёрную подставку. Модель поставляется в разобранном виде для самостоятельного склеивания. Клей в комплект не входит.'
+              title='Сборная модель KND 3D ракеты ITS из пластика PETG, масштаб 1:400, 31 см, 11 деталей, с подставкой'
+              desc='Настольный макет ракеты и корабля ITS из пластика PETG для самостоятельной сборки. В комплекте только пластиковые детали, без электроники и средств связи.\n\nМежпланетная транспортная система ITS (Interplanetary Transport System) — проект SpaceX по созданию многоразового космического транспорта для полётов на Марс.\n\nМасштаб модели KND 3D — 1:400. Высота в сборе — 31 см, вес — 80 г. Детали напечатаны на 3D-принтере из пластика PETG.\n\nВ наборе 11 деталей, включая чёрную подставку. Модель поставляется в разобранном виде для самостоятельного склеивания. Клей в комплект не входит.'
               attrs=[ref(85,126745801),ref(8229,92937),ref(22232,971400706),val(23536,'false'),ref(10096,61571,61574),ref(4389,90295),ref(23403,972870728),ref(7023,86350),ref(4975,62515),val(7071,31),val(7188,11),val(4497,168),val(11650,1),val(9048,group),ref(10583,970876171),ref(4639,44594),ref(9390,43241),val(4191,desc),val(23171,'#космический_корабль #сборная_модель #космонавтика #моделизм #ракета_носитель')]
               video=[dict(val(21841,root+'tour.mp4'),complex_id=100001),dict(val(21837,'ITS 1:400. Модель в сборе и комплектация'),complex_id=100001)]
               items.append(dict(**cat,offer_id=offer,name=title,attributes=attrs,complex_attributes=[{'attributes':video}],images=images,primary_image=images[0],price='1799',vat='0',currency_code='RUB',dimension_unit='mm',depth=210,width=210,height=95,weight_unit='g',weight=168))
