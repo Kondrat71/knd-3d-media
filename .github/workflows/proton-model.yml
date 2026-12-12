@@ -1,0 +1,63 @@
+name: Proton model collection
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/proton-model.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: python
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import os,json,urllib.request,urllib.error,subprocess,time
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          def api(path,b):
+              req=urllib.request.Request('https://api-seller.ozon.ru'+path,json.dumps(b).encode(),{'Client-Id':os.environ['CID'].strip(),'Api-Key':os.environ['KEY'].strip(),'Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as h:return json.load(h)
+              except urllib.error.HTTPError as e:return {'error':e.code,'reason':e.read(300).decode(errors='replace')}
+          offers=['KND-PROTON-BRIZ-144','KND-PROTON-DM-144']
+          cat={'description_category_id':17028665,'type_id':92937}
+          group='Космическая коллекция KND 3D'
+          data=[]
+          a=api('/v4/product/info/attributes',{'filter':{'visibility':'ALL'},'limit':100})['result']
+          assert len(a)<100 and not any('протон' in i['name'].lower() or 'proton' in i['offer_id'].lower() for i in a)
+          assert any(i['offer_id']=='0002' and any(v['id']==9048 and v['values'][0]['value']==group for v in i['attributes']) for i in a)
+          def val(i,v):
+              return {'id':i,'values':[{'value':str(v)}]}
+          def ref(i,*vs):
+              return {'id':i,'values':[{'dictionary_value_id':v} for v in vs]}
+          items=[]
+          for j,offer in enumerate(offers):
+              root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+os.environ['GITHUB_SHA']+'/photos/proton/'+['briz','dm'][j]+'/'
+              images=[root+'0'+str(k)+'.jpg' for k in range(1,6)]
+              for url in images+[root+'tour.mp4']:
+                  for attempt in range(3):
+                      try:
+                          with urllib.request.urlopen(url,timeout=12) as h: assert h.read(10)
+                          break
+                      except urllib.error.URLError:
+                          if attempt==2:raise
+                          time.sleep(4)
+              block=['Бриз-М','ДМ'][j]
+              height=['39','39,5'][j]
+              title='Сборная модель KND 3D ракеты-носителя Протон-М с разгонным блоком '+block+', масштаб 1:144, '+height+' см, с декалями'
+              desc=f'«Протон-М» — трёхступенчатая ракета-носитель тяжёлого класса. Её использовали для вывода на орбиту спутников и запуска межпланетных станций.\n\nВ этом наборе один разгонный блок — «{block}» и декали для этой версии. Высота собранной модели — {height} см, вес — 101 г. Масштаб 1:144.\n\nДетали напечатаны на 3D-принтере из пластика PETG. Модель поставляется в разобранном виде для самостоятельной сборки. Подойдёт цианоакрилатный клей. Клей в комплект не входит.'
+              attrs=[ref(85,126745801),ref(8229,92937),ref(22232,971400706),val(23536,'false'),ref(10096,61571,61574,61579) if not j else ref(10096,61571,61574,61600),ref(4389,90295),ref(23403,972870728),ref(7023,86306),ref(4975,62515),val(7071,height.replace(',','.')),val(4497,189),val(11650,1),val(9048,group),ref(10583,970876171),ref(4639,44594),ref(9390,43241),val(4191,desc),val(23171,'#протон_м #сборная_модель #космонавтика #моделизм #ракета_носитель')]
+              video=[dict(val(21841,root+'tour.mp4'),complex_id=100001),dict(val(21837,'Протон-М с блоком '+block+'. Модель и декали'),complex_id=100001)]
+              items.append(dict(**cat,offer_id=offer,name=title,attributes=attrs,complex_attributes=[{'attributes':video}],images=images,primary_image=images[0],price='3199',vat='0',currency_code='RUB',dimension_unit='mm',depth=210,width=210,height=95,weight_unit='g',weight=189))
+          res=api('/v3/product/import',{'items':items})
+          data=[res]
+          if 'result' in res:
+              for _ in range(6):
+                  time.sleep(5)
+                  rows=api('/v1/product/import/info',{'task_id':res['result']['task_id']})['result']['items']
+                  if len(rows)==2 and all(i['status']!='pending' for i in rows):break
+              data.append(rows)
+          open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
+          print(subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=json.dumps(data,ensure_ascii=False).encode()).decode())
