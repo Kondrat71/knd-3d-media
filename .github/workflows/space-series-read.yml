@@ -46,12 +46,39 @@ jobs:
           def info():
               return api('/v3/product/info/list',{'offer_id':[offer]})['items']
           cat={'description_category_id':17028665,'type_id':92937}
-          allitems=api('/v4/product/info/attributes',{'filter':{'visibility':'ALL'},'limit':100})['result']
-          d=api('/v1/description-category/attribute',cat)['result']
-          data=[[(z['id'],z['name']) for z in d if z.get('is_aspect')], [z for z in d if z['id']==9048]]
-          for z in allitems:
-              if z['type_id']==92937 or any(v in z['name'].lower() for v in ('ракета','ракеты','буран','ангара')):
-                  data.append([z['offer_id'],z['name'],z['type_id'],z['description_category_id'],[(a['id'],a['values'][0].get('value','')[:70]) for a in z['attributes'] if a['id'] in [85,9048,22390,7023,10096,23403,7071,7188,4975,7047,10583]]])
+          names={'0002':'Ангара-А5','KND-N1-200':'Н-1','KND-BURAN-144':'Энергия — Буран'}
+          products={z['offer_id']:z for z in api('/v3/product/info/list',{'offer_id':list(names)})['items']}
+          assert set(products)==set(names) and all(z['sku'] for z in products.values())
+          def read():
+              rows=api('/v4/product/info/attributes',{'filter':{'offer_id':list(names),'visibility':'ALL'},'limit':3})['result']
+              assert len(rows)==3
+              return {z['offer_id']:{a['id']:a['values'][0].get('value','') for a in z['attributes'] if a['values']} for z in rows}
+          def label(s,size):
+              return dict(items=[dict(type='text',content=s)],size=size,color='color1',align='center')
+          def url(k):
+              return 'https://www.ozon.ru/product/'+str(products[k]['sku'])+'/'
+          def block(k):
+              src=products[k]['primary_image'][0]
+              assert src.startswith('https://')
+              return dict(imgLink=url(k),img=dict(src=src,srcMobile=src,alt=names[k],position='width_full',positionMobile='width_full'),title=label(names[k],'size4'),text=label('Масштаб '+('1:200' if k=='KND-N1-200' else '1:144'),'size2'))
+          data=[]
+          todo=[]
+          for k,a in read().items():
+              rich=json.loads(a.get(11254) or '{"content":[],"version":0.3}')
+              if rich.get('version')!=0.3 or 'Другие модели серии' in str(rich):continue
+              if not rich['content']:
+                  rich['content'].append(dict(widgetName='raTextBlock',theme='primary',padding='type2',gapSize='m',title=label(names[k],'size5'),text=dict(label(a[4191],'size2'),align='left')))
+              rich['content'].extend([dict(widgetName='raTextBlock',theme='primary',padding='type2',gapSize='m',title=label('Другие модели серии','size5'),text=label('Нажмите на фото, чтобы открыть модель','size2')),dict(widgetName='raShowcase',type='tileXL',blocks=[block(t) for t in names if t!=k])])
+              todo.append(dict(offer_id=k,attributes=[dict(id=11254,values=[dict(value=json.dumps(rich,ensure_ascii=False))])]))
+          if todo:
+              res=api('/v1/product/attributes/update',{'items':todo})
+              if 'task_id' in res:
+                  time.sleep(12)
+                  data.append(str(api('/v1/product/import/info',{'task_id':res['task_id']}))[:850])
+              else:data.append(res)
+          for k,a in read().items():
+              s=a.get(11254,'')
+              data.append([k,products[k]['sku'],len(s),[url(t) in s for t in names if t!=k],products[k]['statuses']['status_name'],[e['code'] for e in products[k]['errors']]])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
