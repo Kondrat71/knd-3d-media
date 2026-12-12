@@ -1,0 +1,61 @@
+name: Proton launch verification
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/proton-launch-verification.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: python
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import os,json,urllib.request,urllib.error,subprocess,time
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          def api(path,b):
+              req=urllib.request.Request('https://api-seller.ozon.ru'+path,json.dumps(b).encode(),{'Client-Id':os.environ['CID'].strip(),'Api-Key':os.environ['KEY'].strip(),'Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=45) as h:return json.load(h)
+              except urllib.error.HTTPError as e:return {'error':e.code,'reason':e.read(300).decode(errors='replace')}
+          offers=['KND-PROTON-BRIZ-144','KND-PROTON-DM-144']
+          cat={'description_category_id':17028665,'type_id':92937}
+          group='Космическая коллекция KND 3D'
+          data=[]
+          expected=dict(zip(offers,[7341371942,7341372003]))
+          others=['0002','KND-N1-200','KND-BURAN-144','KND-VOSTOK-144','KND-VOSTOK-144-PAD','KND-ITS-400']
+          def read(path,body):
+              for i in range(3):
+                  try:
+                      r=api(path,body)
+                      if r.get('error') not in (408,429,500,502,503,504):return r
+                  except (TimeoutError,urllib.error.URLError):
+                      r={'error':'timeout'}
+                  if i<2:time.sleep(5*(i+1))
+              return r
+          def product_info():
+              return read('/v3/product/info/list',{'offer_id':offers+others}).get('items',[])
+          def stock_info():
+              return read('/v2/product/info/stocks-by-warehouse/fbs',{'offer_id':offers+['0002'],'limit':100,'cursor':''})
+          xs=product_info()
+          ps={p['offer_id']:p for p in xs if p['offer_id'] in offers}
+          assert set(ps)==set(offers) and all(p['id']==expected[o] for o,p in ps.items())
+          stock=stock_info()
+          if 'products' not in stock:
+              data.append({'stocks_error':stock.get('error')})
+          owned_warehouse={int(y['warehouse_id']) for y in stock.get('products',[]) if y.get('warehouse_name','').strip()=='Дом2'}
+          def summary():
+              data.append({'products':[{k:p[k] for k in ('offer_id','sku','price','model_info','created_at')} | {'status':p['statuses'],'has_stock':p['stocks']['has_stock'],'errors':[e['code'] for e in p['errors']]} for p in ps.values()],
+              'group':[(x['offer_id'],x.get('model_info')) for x in xs],
+              'stocks':[{'offer':z['offer_id'],'warehouse':z.get('warehouse_name'),'present':z['present'],'available':z['free_stock'],'reserved':z['reserved']} for z in stock.get('products',[]) if z['offer_id'] in offers],
+              'warehouse_confirmed':len(owned_warehouse)==1,'stock_has_next':bool(stock.get('has_next') or stock.get('cursor'))})
+          summary()
+          skus=[p['sku'] for p in ps.values() if p.get('sku')]
+          if skus:
+              r=read('/v1/product/rating-by-sku',{'skus':skus})
+              data.append({'ratings':[[p.get('sku'),p['rating']] for p in r.get('products',[])],'ratings_error':r.get('error')})
+          open("cert.pem","w").write("-----BEGIN CERTIFICATE-----\nMIIDGzCCAgOgAwIBAgIUJT4bBiPRnWhM2AyGAMv89Wuy7W4wDQYJKoZIhvcNAQEL\nBQAwHTEbMBkGA1UEAwwSUHJvdG9uVmVyaWZpY2F0aW9uMB4XDTI2MTIxMjEzMjE1\nM1oXDTI2MTIxMzEzMjE1M1owHTEbMBkGA1UEAwwSUHJvdG9uVmVyaWZpY2F0aW9u\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvoc3SzBpiOmq0rpczMDa\nrOKxbumyk7RFgDh/iERtjJP2C5ssgTDv46Vkqw9PyiVrYK/TusgCKjXXYLronrL3\np3jA8jVhImmRjPMrSAOlka41dYflMt78d2cSdl3Db6P+mHg2cG8bbMTRKIFZuLNj\njb8TajolJm8g3BCOiRRecrtw/4iZ/fxxNWHDpev7/ZDfR9MizKRMyEFUHrcK6Xx9\n1ewq2/wfqKdK3r3dDkgtymoXQTlnw68Fh03YnCqgU7L4f1P9Dc5sAHIulOn3AC/+\nt3v+uZw+MfaU5+2agb6mtcU/Z3Cbaw2J6vlZduJfNOpJyNW/SAfJQqkPDV08BCg2\nNQIDAQABo1MwUTAdBgNVHQ4EFgQUbC4xrWOX42whCCwJbN3zWmKWlncwHwYDVR0j\nBBgwFoAUbC4xrWOX42whCCwJbN3zWmKWlncwDwYDVR0TAQH/BAUwAwEB/zANBgkq\nhkiG9w0BAQsFAAOCAQEAaxov02CegfXMW4l98wsx0gS45/otkiLxMy9/ikHR86bs\nh2K/R93ekO+9VHcLiACK5D3cWnAGL7AAEGBp8/ojMb+ddMiYWkJuINOxBWVP7HjK\n2KXkYzwnAC79rP+4f3C6EJZG0tEjImTXsYEeJ7GDYsb9ig5q7RY2aS48598QYitr\nU24d9k+XwoIZs+o2Jfn45r+ZqDQoGoI6Qgik+rH5SVp67YCv1+GWfwTQ47z4HNIP\nVsklrf1I2P62CPO26juoHwed/nRhWtCmDb8HvJr6O44baOj471SHvgoTs3BALkWG\nKBBT86545XFEvotX1OQiddJDi8qgZlfDDuEHNjpHQA==\n-----END CERTIFICATE-----\n")
+          print(subprocess.check_output(["openssl","cms","-encrypt","-binary","-aes256","-outform","PEM","cert.pem"],input=json.dumps(data,ensure_ascii=False).encode()).decode())
