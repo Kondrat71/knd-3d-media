@@ -25,13 +25,20 @@ jobs:
           cat={'description_category_id':17028665,'type_id':92937}
           group='Космическая коллекция KND 3D'
           data=[]
-          x=api('/v3/product/info/list',{'offer_id':offers})['items'][0]
-          data.append([x['model_info'],x['statuses']['status_name'],str(x['errors'])[:700],len(x['images'])])
-          a=api('/v4/product/info/attributes',{'filter':{'offer_id':offers+['KND-BURAN-144'],'visibility':'ALL'},'limit':2})['result']
-          for i in a:
-              data.append([i['offer_id'],[str(v['values'][0]['value'])[:400] for v in i['attributes'] if v['id'] in [9048,11254]], [v['id'] for v in i['complex_attributes']]])
-          data.append([p['rating'] for p in api('/v1/product/rating-by-sku',{'skus':[6663584636]}).get('products',[])])
-          r=api('/v1/description-category/attribute/values',{**cat,'attribute_id':10096,'limit':1000,'last_value_id':0})
-          data.append([(v['id'],v['value']) for v in r.get('result',[]) if any(t in v['value'].lower() for t in ['бел','черн','чёрн','молоч'])])
+          r=api('/v1/description-category/attribute',cat)
+          data.append([[v['id'],v['name'],v.get('is_aspect'),v.get('is_variant')] for v in r.get('result',[]) if v.get('is_aspect') or v.get('is_variant') or v['id'] in (10096,7023,9048)])
+          a=api('/v4/product/info/attributes',{'filter':{'offer_id':['KND-BURAN-144'],'visibility':'ALL'},'limit':1})['result'][0]
+          rich=json.loads(next(v['values'][0]['value'] for v in a['attributes'] if v['id']==11254))
+          blocks=[]
+          for title,body in [('Проект полёта к Марсу','ITS расшифровывается как Interplanetary Transport System. Компания SpaceX представила концепцию многоразового транспорта для доставки людей на Марс.'),('Что входит в набор','В коробке 11 деталей из PETG для сборки ракеты и корабля, включая чёрную подставку. Для соединения деталей понадобится клей. Его нужно приобрести отдельно.'),('Модель на полке','Высота собранной модели — 31 см. Белый корпус контрастирует с чёрными решётчатыми элементами. На поверхности можно заметить тонкие линии послойной 3D-печати.')]:
+              block=json.loads(json.dumps(rich['content'][0]))
+              for k,value in [('title',title),('text',body)]:block[k]['items']=[{'type':'text','content':value}]
+              blocks.append(block)
+          payload=json.dumps({'content':blocks,'version':rich.get('version',0.3)},ensure_ascii=False)
+          res=api('/v1/product/attributes/update',{'items':[{'offer_id':offers[0],'attributes':[{'id':11254,'values':[{'value':payload}]},{'id':9048,'values':[{'value':group}]},{'id':10096,'values':[{'dictionary_value_id':61574},{'dictionary_value_id':61571}]}]}]})
+          data.append(res)
+          if res.get('task_id'):
+              time.sleep(10)
+              data.append(str(api('/v1/product/import/info',{'task_id':res['task_id']}))[:500])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           print(subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=json.dumps(data,ensure_ascii=False).encode()).decode())
