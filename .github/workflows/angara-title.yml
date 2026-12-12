@@ -1,0 +1,48 @@
+name: Angara title
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/angara-title.yml']
+permissions: {}
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - shell: python
+        env:
+          CID: ${{ secrets.OZON_CLIENT_ID }}
+          KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import os,json,urllib.request,urllib.error,subprocess,time
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          def api(path,b):
+              req=urllib.request.Request('https://api-seller.ozon.ru'+path,json.dumps(b).encode(),{'Client-Id':os.environ['CID'].strip(),'Api-Key':os.environ['KEY'].strip(),'Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as h:return json.load(h)
+              except urllib.error.HTTPError as e:return {'error':e.code,'reason':e.read(300).decode(errors='replace')}
+          offer='0002'
+          name='Сборная модель KND 3D ракеты-носителя Ангара А5, масштаб 1:144, 37,5 см, с подставкой и декалями'
+          def get():
+              x=api('/v3/product/info/list',{'offer_id':[offer]})['items'][0]
+              assert x['sku']==5944250800 and x['offer_id']==offer
+              return x
+          x=get()
+          data=[x['name']]
+          if x['name']=='Ангара А5':
+              res=api('/v1/product/attributes/update',{'items':[{'offer_id':offer,'attributes':[{'id':4180,'values':[{'value':name}]}]}]})
+              data.append(res)
+              if res.get('task_id') or res.get('result'):
+                  task=res.get('task_id') or res['result']['task_id']
+                  for _ in range(4):
+                      time.sleep(6)
+                      r=api('/v1/product/import/info',{'task_id':task})
+                      if r.get('result',{}).get('items') and r['result']['items'][0]['status']!='pending':break
+                  data.append(str(r)[:550])
+                  for _ in range(4):
+                      time.sleep(8)
+                      x=get()
+                      if x['name']==name:break
+          data.append([x['name'],x['statuses']['status_name'],x['model_info'],[e['code'] for e in x['errors']]])
+          open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
+          print(subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=json.dumps(data,ensure_ascii=False).encode()).decode())
