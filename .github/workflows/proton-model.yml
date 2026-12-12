@@ -19,7 +19,7 @@ jobs:
           def api(path,b):
               req=urllib.request.Request('https://api-seller.ozon.ru'+path,json.dumps(b).encode(),{'Client-Id':os.environ['CID'].strip(),'Api-Key':os.environ['KEY'].strip(),'Content-Type':'application/json'})
               try:
-                  with urllib.request.urlopen(req,timeout=25) as h:return json.load(h)
+                  with urllib.request.urlopen(req,timeout=45) as h:return json.load(h)
               except urllib.error.HTTPError as e:return {'error':e.code,'reason':e.read(300).decode(errors='replace')}
           offers=['KND-PROTON-BRIZ-144','KND-PROTON-DM-144']
           cat={'description_category_id':17028665,'type_id':92937}
@@ -36,12 +36,12 @@ jobs:
           wid=ids.pop()
           def counts():
               return [[z['offer_id'],z['present'],z['free_stock'],z['reserved']] for z in rows(offers) if int(z['warehouse_id'])==wid and z['offer_id'] in offers]
-          for _ in range(6):
+          for _ in range(3):
               xs=check()
               new=[x for x in xs if x['offer_id'] in offers]
               if len(new)==2 and all(x.get('sku') and x['statuses']['moderate_status']=='approved' for x in new):break
               if any(x['statuses']['status_failed'] for x in new):break
-              if _<5:time.sleep(21)
+              if _<2:time.sleep(35)
               else:data.append([x['statuses'] for x in new])
           before=counts() if all(x['statuses']['moderate_status']=='approved' for x in new) else [[0,1]]
           if len(new)==2 and {x['id'] for x in new}=={7341371942,7341372003} and not any(any(z[1:]) for z in before) and all(x.get('sku') and not x['stocks']['has_stock'] and float(x['price'])==3199 and x['statuses']['moderate_status']=='approved' for x in new):
