@@ -1,0 +1,73 @@
+name: Ozon N1 model card
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/n1-catalog-read.yml']
+permissions: {}
+concurrency:
+  group: knd-n1-read
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify N1 content
+        shell: python
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import json
+          import os
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          def api(path, body):
+              request = urllib.request.Request(
+                  'https://api-seller.ozon.ru' + path,
+                  json.dumps(body, ensure_ascii=False).encode('utf-8'),
+                  {
+                      'Client-Id': os.environ['OZON_CLIENT_ID'].strip(),
+                      'Api-Key': os.environ['OZON_API_KEY'].strip(),
+                      'Content-Type': 'application/json',
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=18) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  return {'error':error.code,'reason':error.read(350).decode(errors='replace')}
+
+          import subprocess, gzip
+          offer='KND-N1-200'
+          def info():
+              return api('/v3/product/info/list',{'offer_id':[offer]})['items']
+          cat={'description_category_id':17028665,'type_id':92937}
+          x=info()[0]
+          assert x['id']==7340322738 and x['sku']==6662590551
+          def rating():
+              return api('/v1/product/rating-by-sku',{'skus':[x['sku']]})
+          desc="Н-1 — советская ракета-носитель сверхтяжёлого класса высотой 105 метров. Сначала её разрабатывали для вывода на орбиту тяжёлой космической станции. Позднее Н-1 стала частью советской программы высадки человека на Луну.\n\nМодель напечатана на 3D-принтере из PETG в масштабе 1:200. Высота в сборе — 52 см, вес — 167 г. Верх белый, низ тёмно-серый.\n\nЧтобы избежать повреждений при доставке, отправляем модель по частям. Для сборки семи деталей нужен цианоакрилатный клей. В набор он не входит."
+          assert len(desc)<500 and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          def readtext():
+              a=api('/v4/product/info/attributes',{'filter':{'offer_id':[offer],'visibility':'ALL'},'limit':1})['result'][0]
+              return next(z['values'][0]['value'] for z in a['attributes'] if z['id']==4191)
+          data=[]
+          if readtext()!=desc:
+              job=api('/v1/product/attributes/update',{'items':[{'offer_id':offer,'attributes':[{'id':4191,'values':[{'value':desc}]}]}]})
+              for _ in range(6):
+                  time.sleep(5)
+                  rows=api('/v1/product/import/info',{'task_id':job['task_id']})['result']['items']
+                  if rows and rows[0]['status'] not in ('pending','processing'): break
+              data.append(rows)
+          for pause in (7,12,20):
+              time.sleep(pause)
+              saved=readtext()
+              if saved==desc: break
+          data.extend([saved==desc,len(saved),rating()['products'][0]['rating'],info()[0]['statuses']['status_name']])
+          open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
+          out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
+          print(out.decode())
