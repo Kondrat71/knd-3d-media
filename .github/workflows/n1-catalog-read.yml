@@ -53,8 +53,8 @@ jobs:
           root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/76c9527d839444760a5c2848b4433b9c15293043/photos/n1-model/'
           imgs=[root+n+'.jpg' for n in ['01-cover','02-kit','03-texture','04-size','05-room']]
           data=[]
-          if len(x['images'])<5:
-              pics=api('/v1/product/pictures/import',{'product_id':x['id'],'images':imgs})
+          if len(x['images'])==3:
+              pics=api('/v2/product/pictures/import',{'items':[{'offer_id':offer,'images':imgs}]})
               data.append(str(pics)[:300])
           time.sleep(16)
           x=info()[0]
