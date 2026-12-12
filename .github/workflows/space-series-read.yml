@@ -56,23 +56,10 @@ jobs:
           group='Космическая коллекция KND 3D'
           initial=read()
           data=[initial,[(k,x.get('model_info'),x['statuses']['status_name']) for k,x in products.items()]]
-          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
-          assert {k:x['sku'] for k,x in products.items()}=={'0002':5944250800,'KND-N1-200':6662590551,'KND-BURAN-144':6662915092}
-          expected={'0002':'Ангара А5','KND-N1-200':'Н-1 1:200','KND-BURAN-144':'Энергия — Буран 1:144'}
-          if all(initial[k][9048]==[expected[k]] and initial[k][85]==['Нет бренда'] for k in names) and len({tuple(initial[k][10096]) for k in names})==3:
-              items=[{'offer_id':k,'attributes':[{'id':9048,'values':[{'value':group}]}]} for k in names]
-              res=api('/v1/product/attributes/update',{'items':items})
-              if res.get('task_id'):
-                  for delay in [8,12,18]:
-                      time.sleep(delay)
-                      result=api('/v1/product/import/info',{'task_id':res['task_id']})['result']['items']
-                      if len(result)==3 and all(z['status'] not in ('pending','processing') for z in result): break
-                  data.append([(z['offer_id'],z['status'],[e['code'] for e in z['errors']]) for z in result])
-                  time.sleep(9)
-                  data.append(read())
-              else:data.append(res)
-          else:data.append('changed')
-          data.append([(x['offer_id'],x['name'],x.get('model_info'),x['statuses']['status_name']) for x in api('/v3/product/info/list',{'offer_id':list(names)})['items']])
+          data.append([(k,x['statuses']['moderate_status'],[z.get('code') for z in x['errors']]) for k,x in products.items()])
+          if len({x['model_info']['model_id'] for x in products.values()})>1:
+              time.sleep(25)
+              data.append([(x['offer_id'],x['model_info'],x['statuses']['status_name'],x['statuses']['moderate_status'],[z.get('code') for z in x['errors']]) for x in api('/v3/product/info/list',{'offer_id':list(names)})['items']])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
