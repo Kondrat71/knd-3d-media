@@ -52,8 +52,11 @@ jobs:
               item['attributes']=[v for v in a['attributes'] if v['id'] not in (4180,9024)]
               item['primary_image']=x['primary_image'][0]
               item['images']=list(dict.fromkeys(x['primary_image']+x['images']))
+              ca=item['complex_attributes']
+              if ca and 'attributes' not in ca[0]:
+                  item['complex_attributes']=[{'attributes':[v for v in ca if v['complex_id']==k]} for k in set(v['complex_id'] for v in ca)]
               if 'VOSTOK' in o:
-                  root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+os.environ['GITHUB_SHA']+'/photos/vostok/'+('pad/' if o.endswith('PAD') else 'base/')
+                  root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+'d3797abba4ce3e9facfba2ce7ffd1d616784159b'+'/photos/vostok/'+('pad/' if o.endswith('PAD') else 'base/')
                   item['images']=[root+'0'+str(k)+'.jpg' for k in range(1,6)]
                   item['primary_image']=item['images'][0]
                   for c in item['complex_attributes']:
