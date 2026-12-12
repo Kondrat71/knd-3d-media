@@ -25,8 +25,37 @@ jobs:
           cat={'description_category_id':17028665,'type_id':92937}
           group='Космическая коллекция KND 3D'
           data=[]
-          r=api('/v1/description-category/attribute/values',{**cat,'attribute_id':7023,'limit':1000,'last_value_id':0})
-          data.append([(v['id'],v['value']) for v in r.get('result',[]) if '400' in v['value'] or '144' in v['value']])
-          data.append([len(r.get('result',[])),r.get('has_next'),r.get('error')])
+          a=api('/v4/product/info/attributes',{'filter':{'visibility':'ALL'},'limit':100})['result']
+          assert len(a)<100 and not any('its' in i['name'].lower().split() or 'межпланетн' in i['name'].lower() or 'its' in i['offer_id'].lower() for i in a)
+          assert any(i['offer_id']=='0002' and any(v['id']==9048 and v['values'][0]['value']==group for v in i['attributes']) for i in a)
+          def val(i,v):
+              return {'id':i,'values':[{'value':str(v)}]}
+          def ref(i,*vs):
+              return {'id':i,'values':[{'dictionary_value_id':v} for v in vs]}
+          items=[]
+          for j,offer in enumerate(offers):
+              root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+os.environ['GITHUB_SHA']+'/photos/its/'
+              images=[root+'0'+str(k)+'.jpg' for k in range(1,7)]
+              for url in images+[root+'tour.mp4']:
+                  for attempt in range(3):
+                      try:
+                          with urllib.request.urlopen(url,timeout=12) as h: assert h.read(10)
+                          break
+                      except urllib.error.URLError:
+                          if attempt==2:raise
+                          time.sleep(4)
+              title='Сборная модель KND 3D межпланетной транспортной системы SpaceX ITS, масштаб 1:400, 31 см, 11 деталей, с подставкой'
+              desc='Межпланетная транспортная система ITS (Interplanetary Transport System) — проект SpaceX по созданию многоразового космического транспорта для полётов на Марс.\n\nСборная модель KND 3D в масштабе 1:400 воспроизводит облик ракеты и космического корабля. Высота в сборе — 31 см, вес — 80 г. Детали напечатаны на 3D-принтере из пластика PETG.\n\nВ наборе 11 деталей, включая чёрную подставку. Модель поставляется в разобранном виде для самостоятельного склеивания. Клей в комплект не входит.'
+              attrs=[ref(85,126745801),ref(8229,92937),ref(22232,971400706),val(23536,'false'),ref(10096,61571,61574),ref(4389,90295),ref(23403,972870728),ref(7023,86350),ref(4975,62515),val(7071,31),val(7188,11),val(4497,168),val(11650,1),val(9048,group),ref(10583,970876171),ref(4639,44594),ref(9390,43241),val(4191,desc),val(23171,'#космический_корабль #сборная_модель #космонавтика #моделизм #ракета_носитель')]
+              video=[dict(val(21841,root+'tour.mp4'),complex_id=100001),dict(val(21837,'ITS 1:400. Модель в сборе и комплектация'),complex_id=100001)]
+              items.append(dict(**cat,offer_id=offer,name=title,attributes=attrs,complex_attributes=[{'attributes':video}],images=images,primary_image=images[0],price='1799',vat='0',currency_code='RUB',dimension_unit='mm',depth=210,width=210,height=95,weight_unit='g',weight=168))
+          res=api('/v3/product/import',{'items':items})
+          data=[res]
+          if 'result' in res:
+              for _ in range(6):
+                  time.sleep(5)
+                  rows=api('/v1/product/import/info',{'task_id':res['result']['task_id']})['result']['items']
+                  if len(rows)==1 and all(i['status']!='pending' for i in rows):break
+              data.append(rows)
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           print(subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=json.dumps(data,ensure_ascii=False).encode()).decode())
