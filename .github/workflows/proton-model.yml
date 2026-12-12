@@ -36,12 +36,13 @@ jobs:
           wid=ids.pop()
           def counts():
               return [[z['offer_id'],z['present'],z['free_stock'],z['reserved']] for z in rows(offers) if int(z['warehouse_id'])==wid and z['offer_id'] in offers]
-          for _ in range(1):
+          for _ in range(6):
               xs=check()
               new=[x for x in xs if x['offer_id'] in offers]
               if len(new)==2 and all(x.get('sku') and x['statuses']['moderate_status']=='approved' for x in new):break
               if any(x['statuses']['status_failed'] for x in new):break
-              data.append([x['statuses'] for x in new])
+              if _<5:time.sleep(21)
+              else:data.append([x['statuses'] for x in new])
           before=counts() if all(x['statuses']['moderate_status']=='approved' for x in new) else [[0,1]]
           if len(new)==2 and {x['id'] for x in new}=={7341371942,7341372003} and not any(any(z[1:]) for z in before) and all(x.get('sku') and not x['stocks']['has_stock'] and float(x['price'])==3199 and x['statuses']['moderate_status']=='approved' for x in new):
               res=api('/v2/products/stocks',{'stocks':[{'offer_id':offer,'warehouse_id':wid,'stock':30} for offer in offers]})
