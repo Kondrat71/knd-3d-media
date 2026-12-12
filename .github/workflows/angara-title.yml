@@ -36,10 +36,43 @@ jobs:
           xs=get()
           aa=attrs()
           data=[]
-          for o,a in aa.items():
-              data.append([o,xs[o]['name'],a['name'],[v for v in a['attributes'] if v['id']==4180],len(a['images']),len(xs[o]['images']),[v['id'] for v in a['attributes']],len(a.get('complex_attributes',[]))])
-          data.append(list(aa['0002']))
-          data.append(list(xs['0002']))
+          items=[]
+          for o,(sku,title) in names.items():
+              a=aa[o]
+              x=xs[o]
+              assert a['sku']==sku and a['name']==x['name'] and x['model_info']['model_id']==7021852654
+              item={k:a[k] for k in ('offer_id','description_category_id','type_id','depth','width','height','dimension_unit','weight','weight_unit','complex_attributes')}
+              for k in ['price','old_price','currency_code','vat']:
+                  item[k]=x[k]
+              if a.get('barcode'): item['barcode']=a['barcode']
+              if x.get('color_image'):item['color_image']=x['color_image'][0] if isinstance(x['color_image'],list) else x['color_image']
+              if x.get('images360'):item['images360']=x['images360']
+              if a.get('pdf_list'):item['pdf_list']=a['pdf_list']
+              item['name']=title
+              item['attributes']=[v for v in a['attributes'] if v['id'] not in (4180,9024)]
+              item['primary_image']=x['primary_image'][0]
+              item['images']=list(dict.fromkeys(x['primary_image']+x['images']))
+              if 'VOSTOK' in o:
+                  root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+os.environ['GITHUB_SHA']+'/photos/vostok/'+('pad/' if o.endswith('PAD') else 'base/')
+                  item['images']=[root+'0'+str(k)+'.jpg' for k in range(1,6)]
+                  item['primary_image']=item['images'][0]
+                  for c in item['complex_attributes']:
+                      for v in c['attributes']:
+                          if v['id']==21841:v['values']=[{'value':root+'tour.mp4'}]
+              items.append(item)
+          res=api('/v3/product/import',{'items':items})
+          data.append(res)
+          if res.get('result'):
+              for _ in range(5):
+                  time.sleep(6)
+                  r=api('/v1/product/import/info',{'task_id':res['result']['task_id']})
+                  if len(r.get('result',{}).get('items',[]))==len(items) and all(v['status']!='pending' for v in r['result']['items']):break
+              data.append([[i['offer_id'],i['status'],str(i['errors'])[:230]] for i in r['result']['items']])
+              for _ in range(4):
+                  time.sleep(10)
+                  cur=get()
+                  if all('KND 3D' in x['name'] for x in cur.values()):break
+              data.append([[o,y['name'],y['statuses']['status_name'],y['model_info']['count'],y['primary_image']!=xs[o]['primary_image'],len(y['images']),y['price']==xs[o]['price']] for o,y in cur.items()])
 
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           print(subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=json.dumps(data,ensure_ascii=False).encode()).decode())
