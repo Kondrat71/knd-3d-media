@@ -54,8 +54,17 @@ jobs:
               assert len(rows)==3
               return {z['offer_id']:{a['id']:[v.get('value') for v in a['values']] for a in z['attributes'] if a['id'] in [10096,9048,85]} for z in rows}
           data=[read(),[(k,x.get('model_info'),x['statuses']['status_name']) for k,x in products.items()]]
-          fields=api('/v1/description-category/attribute',cat)['result']
-          data.append([(a['id'],a['name'],a['is_collection'],a['max_value_count']) for a in fields if a['is_aspect']])
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and products[offer]['sku']==6662915092
+          if data[0][offer][10096]==['белый']:
+              opts=api('/v1/description-category/attribute/values/search',{**cat,'attribute_id':10096,'value':'черный','limit':30})['result']
+              black=next(z['id'] for z in opts if z['value'].lower().replace('ё','е')=='черный')
+              attr={'id':10096,'values':[{'dictionary_value_id':i} for i in [61571,black]]}
+              job=api('/v1/product/attributes/update',{'items':[{'offer_id':offer,'attributes':[attr]}]})
+              time.sleep(10)
+              data.append(api('/v1/product/import/info',{'task_id':job['task_id']})['result']['items'])
+              data.append(read()[offer])
+          allrows=api('/v4/product/info/attributes',{'filter':{'visibility':'ALL'},'limit':100})['result']
+          data.append([z['offer_id'] for z in allrows if any(a['id']==9048 and a['values'][0]['value']=='Ангара А5' for a in z['attributes'] if a['values'])])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
