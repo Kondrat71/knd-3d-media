@@ -50,18 +50,14 @@ jobs:
           assert x['id']==7340322738 and x['sku']==6662590551
           def rating():
               return api('/v1/product/rating-by-sku',{'skus':[x['sku']]})
-          root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/76c9527d839444760a5c2848b4433b9c15293043/photos/n1-model/'
-          imgs=[root+n+'.jpg' for n in ['01-cover','02-kit','03-texture','04-size','05-room']]
-          data=[]
-          if len(x['images'])==3:
-              pics=api('/v2/product/pictures/import',{'items':[{'offer_id':offer,'images':imgs}]})
-              data.append(str(pics)[:300])
-          time.sleep(16)
+          data=[api('/v1/product/import/info',{'task_id':6257211652}).get('result',{}).get('items',[])]
+          for pause in (0,35,45,55):
+              time.sleep(pause)
+              r=rating()['products'][0]
+              data.append(r['rating'])
+              if r['rating']>=95:break
           x=info()[0]
-          r=rating()['products'][0]
-          a=api('/v4/product/info/attributes',{'filter':{'offer_id':[offer],'visibility':'ALL'},'limit':1})['result'][0]
-          data.extend([r['rating'],[(g['key'],g['rating']) for g in r['groups']],len(x['images']),x['statuses']['status_name'],[e['code'] for e in x['errors']],[(z['id'],len(z['values'][0]['value'])) for z in a['attributes'] if z['id'] in [4191,21841,21837]],str(a.get('complex_attributes'))[:300]])
-          data.extend([x['primary_image'],x['images']])
+          data.extend([x['primary_image'],x['images'],x['statuses']['status_name'],[e['code'] for e in x['errors']],x['price']])
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
