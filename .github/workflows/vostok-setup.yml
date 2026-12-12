@@ -36,7 +36,7 @@ jobs:
                   },
               )
               try:
-                  with urllib.request.urlopen(request, timeout=18) as response:
+                  with urllib.request.urlopen(request, timeout=32) as response:
                       return json.load(response)
               except urllib.error.HTTPError as error:
                   return {'error':error.code,'reason':error.read(350).decode(errors='replace')}
