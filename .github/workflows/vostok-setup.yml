@@ -42,11 +42,44 @@ jobs:
                   return {'error':error.code,'reason':error.read(350).decode(errors='replace')}
 
           import subprocess, gzip
+          offers=['KND-VOSTOK-144','KND-VOSTOK-144-PAD']
+          others=['0002','KND-N1-200','KND-BURAN-144']
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
           cat={'description_category_id':17028665,'type_id':92937}
+          group='Космическая коллекция KND 3D'
           a=api('/v4/product/info/attributes',{'filter':{'visibility':'ALL'},'limit':100})['result']
-          data=[[i['offer_id'],i['name'],[v for v in i['attributes'] if v['id'] in (9048,10096,10583,4497,4639,9390)]] for i in a if i.get('type_id')==92937 or 'восток' in i['name'].lower()]
-          data.append(api('/v1/description-category/attribute/values/search',{**cat,'attribute_id':10096,'value':'красный','limit':3}))
-          data.append([[i['offer_id'],i.get('model_info')] for i in api('/v3/product/info/list',{'offer_id':['0002','KND-N1-200','KND-BURAN-144']})['items']])
+          assert len(a)<100 and not any('восток' in i['name'].lower() or 'vostok' in i['offer_id'].lower() for i in a)
+          assert all(any(i['offer_id']==o and any(v['id']==9048 and v['values'][0]['value']==group for v in i['attributes']) for i in a) for o in others)
+          def val(i,v):
+              return {'id':i,'values':[{'value':str(v)}]}
+          def ref(i,*vs):
+              return {'id':i,'values':[{'dictionary_value_id':v} for v in vs]}
+          items=[]
+          for j,offer in enumerate(offers):
+              root='https://raw.githubusercontent.com/Kondrat71/knd-3d-media/'+os.environ['GITHUB_SHA']+'/photos/vostok/'+['base','pad'][j]+'/'
+              images=[root+'0'+str(k)+'.jpg' for k in range(1,6)]
+              for url in images+[root+'tour.mp4']:
+                  for attempt in range(3):
+                      try:
+                          with urllib.request.urlopen(url,timeout=10) as h: assert h.read(10)
+                          break
+                      except urllib.error.URLError:
+                          if attempt==2:raise
+                          time.sleep(4)
+              title=['без стартового стола, с круглой подставкой','со стартовым столом и башней'][j]
+              desc=['В комплекте белая круглая подставка. Стартовый стол и башня не входят.','В комплекте стартовый стол с решётчатой башней. Он заменяет круглую подставку.'][j]+'\n\n12 апреля 1961 года Юрий Гагарин первым в мире совершил полёт в космос. Сборная модель ракеты-носителя «Восток-1» в масштабе 1:144 посвящена этому полёту.\n\nВысота собранной ракеты — 29 см. Детали напечатаны на 3D-принтере из пластика PETG. Набор поставляется в разобранном виде для самостоятельной сборки. Для склеивания подойдёт цианоакрилатный клей. Клей в комплект не входит.'
+              weight=[200,280][j]
+              attrs=[ref(85,126745801),ref(8229,92937),ref(22232,971400706),val(23536,'false'),ref(10096,61571) if j else ref(10096,61571,61600,61579),ref(4389,90295),ref(23403,972870728),ref(7023,86306),ref(4975,62515),val(7071,29),ref(7047,35163),val(4497,weight),val(11650,1),val(9048,group),ref(10583,970876171),ref(4639,44594 if j else 44592),ref(9390,43241),val(4191,desc),val(23171,'#восток_1 #сборная_модель #космонавтика #моделизм #гагарин')]
+              video=[dict(val(21841,root+'tour.mp4'),complex_id=100001),dict(val(21837,'Восток-1 '+title),complex_id=100001)]
+              items.append(dict(**cat,offer_id=offer,name='Сборная модель ракеты «Восток-1» '+title+', 1:144, 29 см',attributes=attrs,complex_attributes=[{'attributes':video}],images=images,primary_image=images[0],price=['1999','2499'][j],vat='0',currency_code='RUB',dimension_unit='mm',depth=210,width=210,height=95,weight_unit='g',weight=weight))
+          res=api('/v3/product/import',{'items':items})
+          data=[res]
+          if 'result' in res:
+              for _ in range(6):
+                  time.sleep(5)
+                  rows=api('/v1/product/import/info',{'task_id':res['result']['task_id']})['result']['items']
+                  if len(rows)==2 and all(i['status']!='pending' for i in rows):break
+              data.append(rows)
           open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
           out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
           print(out.decode())
