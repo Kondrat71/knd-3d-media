@@ -1,0 +1,61 @@
+name: Ozon Buran model card
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/space-series-read.yml']
+permissions: {}
+concurrency:
+  group: model-grouping
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify Buran content
+        shell: python
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+        run: |
+          import json
+          import os
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          def api(path, body):
+              request = urllib.request.Request(
+                  'https://api-seller.ozon.ru' + path,
+                  json.dumps(body, ensure_ascii=False).encode('utf-8'),
+                  {
+                      'Client-Id': os.environ['OZON_CLIENT_ID'].strip(),
+                      'Api-Key': os.environ['OZON_API_KEY'].strip(),
+                      'Content-Type': 'application/json',
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=18) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  return {'error':error.code,'reason':error.read(350).decode(errors='replace')}
+
+          import subprocess, gzip
+          offer='KND-BURAN-144'
+          def info():
+              return api('/v3/product/info/list',{'offer_id':[offer]})['items']
+          cat={'description_category_id':17028665,'type_id':92937}
+          names={'0002':'Ангара-А5','KND-N1-200':'Н-1','KND-BURAN-144':'Энергия — Буран'}
+          products={z['offer_id']:z for z in api('/v3/product/info/list',{'offer_id':list(names)})['items']}
+          assert set(products)==set(names) and all(z['sku'] for z in products.values())
+          def read():
+              rows=api('/v4/product/info/attributes',{'filter':{'offer_id':list(names),'visibility':'ALL'},'limit':3})['result']
+              assert len(rows)==3
+              return {z['offer_id']:{a['id']:[v.get('value') for v in a['values']] for a in z['attributes'] if a['id'] in [10096,9048,85]} for z in rows}
+          data=[read(),[(k,x.get('model_info'),x['statuses']['status_name']) for k,x in products.items()]]
+          fields=api('/v1/description-category/attribute',cat)['result']
+          data.append([(a['id'],a['name'],a['is_collection'],a['max_value_count']) for a in fields if a['is_aspect']])
+          open('cert.pem','w').write("-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIURYr63x2f4xuc/bm1B9+zowzUlyMwDQYJKoZIhvcNAQEL\nBQAwEjEQMA4GA1UEAwwHQ2F0YWxvZzAeFw0yNjEyMTIxMDQ5MDRaFw0yNjEyMTMx\nMDQ5MDRaMBIxEDAOBgNVBAMMB0NhdGFsb2cwggEiMA0GCSqGSIb3DQEBAQUAA4IB\nDwAwggEKAoIBAQDsLcBxJ5+pxUiFRIAg65DZRDshDNhdo6HyxhELTzyajMbYvG1J\noNw3l4HJfabywS7Fxzp3nVFN+i7kdwYztNxKt7s5YIDYAD3kyJ1G2KCcQeQR0Tvr\n1ocs86H6z02g8fltUk6wvkp5CAykgdGo+lIXkqYDFCZnfYZsTGvsAC0jdZZSklPv\n4nlRmgVYY6rt9NK8mUFGOcZeALYmc3xj4Ne7NoVxq6Dt/cDLvdwYm3Pas+7vJNWa\ncl6d5Kxf3IBIgCSmIQ5v+SEulR36qQy5taq4y76voWBfMnwKYXS27ttsoTQRhwJk\nL7nZjk9h56yO2A+8cI7FwyiPrStfeF2jZ6kRAgMBAAGjUzBRMB0GA1UdDgQWBBQi\nk+ynLYkfIFMpg8d9D7WhWXcJeDAfBgNVHSMEGDAWgBQik+ynLYkfIFMpg8d9D7Wh\nWXcJeDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDSKamNoSbO\nlIVlcI+VMwNy0fudH4desE6DVh6Szi53MC7pFz/b8sochLFu+cseNE1eafiVLjrK\niBqTEktPntOGDrCaFMXM7L1V4x56p1BHzcu49w0W+TRkcUvbx7dGQXShELQPh43p\nRCfEzZ1xBSmIbQ4V5U6SrYtIEGHyQaczcWsiwuUIDuqdZ7wc1+VeFu0ZQS0xnuGm\nN6bLlVAikYkesJy0F42GCRozBk1ec2zW6iyM4r0ZXadJqxyuZYVM3eECw8Oo/9bl\n7w1JFnCbHv9+Ext/2S9ZZTUIpZyoLLq/dIeGPfDxAGPCoFpq3BxxiT5svbmZUEO0\nEsu6HGaJIpKA\n-----END CERTIFICATE-----\n")
+          out=subprocess.check_output(['openssl','cms','-encrypt','-binary','-aes256','-outform','PEM','cert.pem'],input=gzip.compress(json.dumps(data,ensure_ascii=False).encode()))
+          print(out.decode())
